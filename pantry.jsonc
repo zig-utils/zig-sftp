@@ -1,0 +1,22 @@
+{
+  "name": "zig-sftp",
+  "version": "0.1.0",
+  "description": "SFTP server library and CLI written in Zig",
+  "dependencies": {
+    "ziglang.org": "^0.17.0-dev",
+    "zig-cli": "github:zig-utils/zig-cli"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/zig-utils/zig-sftp"
+  },
+  "build": {
+    "entry": "bin/sftp.zig",
+    "output": "zig-out",
+    "targets": ["x86_64-linux", "aarch64-linux", "x86_64-macos", "aarch64-macos"]
+  },
+  "scripts": {
+    "build": "zig build -Doptimize=ReleaseFast",
+    "test": "zig build test"
+  }
+}
