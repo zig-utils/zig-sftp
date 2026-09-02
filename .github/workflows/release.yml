@@ -1,0 +1,67 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+  id-token: write
+
+# Must match ci.yml and build.zig.zon's minimum_zig_version.
+env:
+  ZIG_VERSION: 0.17.0-dev.1441+d5181a9c9
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    # A release commit may push vX.Y.Z plus the rolling vX.Y.x and vX.x.x
+    # aliases at once, all on the same commit. Only the exact version tag
+    # releases, so the aliases cannot race it with duplicate publishes.
+    if: ${{ !endsWith(github.ref_name, '.x') }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: ${{ env.ZIG_VERSION }}
+
+      # `zig build cross` (see build.zig) writes a ReleaseFast binary for each
+      # distributed target to zig-out/cross/<target>/zig-sftp. Linux targets
+      # are static musl builds, so the aarch64 one runs on a Raspberry Pi as-is.
+      - name: Cross-compile release binaries
+        run: zig build cross
+
+      # One tarball per target, named after the target only, so a downloader
+      # needs nothing but the tag:
+      #   releases/download/<tag>/zig-sftp-<target>.tar.gz
+      # Each archive holds a single `zig-sftp` executable.
+      - name: Package release archives
+        run: |
+          mkdir -p dist
+          for target in \
+            aarch64-linux-musl \
+            x86_64-linux-musl \
+            aarch64-macos \
+            x86_64-macos; do
+            test -x "zig-out/cross/$target/zig-sftp"
+            tar -C "zig-out/cross/$target" -czf "dist/zig-sftp-$target.tar.gz" zig-sftp
+          done
+          ls -l dist
+
+      # The pantry action publishes the Zig package to the registry and
+      # natively creates the GitHub release: it attaches dist/*.tar.gz, writes
+      # a sha256 checksums.txt over them, generates the notes from git history,
+      # and marks the release latest.
+      - uses: home-lang/pantry/packages/action@main
+        with:
+          publish: zig
+          install: false
+          release: true
+          release-files: dist/*.tar.gz
+          release-changelog: auto
+          release-checksums: true
+          token: ${{ secrets.PANTRY_TOKEN }}

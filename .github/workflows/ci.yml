@@ -1,0 +1,44 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# The exact nightly the release workflow builds with. Bump both files together,
+# and build.zig.zon's minimum_zig_version with them.
+env:
+  ZIG_VERSION: 0.17.0-dev.1441+d5181a9c9
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: ${{ env.ZIG_VERSION }}
+      - run: zig build
+      - run: zig build test
+      # Every push proves the release layout builds, so a tag never finds out
+      # first that a cross target is broken.
+      - run: zig build cross
+      - run: ls -lR zig-out/cross
+
+  lint:
+    name: Format Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: ${{ env.ZIG_VERSION }}
+      - run: zig fmt --check build.zig src bin

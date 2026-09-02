@@ -273,7 +273,7 @@ pub const Writer = struct {
 pub fn frame(allocator: mem.Allocator, out: *std.ArrayList(u8), packet_type: PacketType, body: []const u8) !void {
     var w = Writer.init(allocator, out);
     try w.u32be(@intCast(1 + body.len));
-    try w.byte(@intFromEnum(packet_type));
+    try w.byte(@backingInt(packet_type));
     try out.appendSlice(allocator, body);
 }
 
@@ -298,7 +298,7 @@ pub fn parse(buf: []const u8) DecodeError!?Packet {
     if (buf.len < length_prefix_len + len) return null;
 
     return .{
-        .type = @enumFromInt(buf[length_prefix_len]),
+        .type = @fromBackingInt(@intCast(buf[length_prefix_len])),
         .body = buf[length_prefix_len + 1 ..][0 .. len - 1],
         .consumed = length_prefix_len + len,
     };
@@ -312,7 +312,7 @@ pub fn writeStatus(allocator: mem.Allocator, out: *std.ArrayList(u8), request_id
 
     var w = Writer.init(allocator, &body);
     try w.u32be(request_id);
-    try w.u32be(@intFromEnum(status));
+    try w.u32be(@backingInt(status));
     try w.string(status.message());
     try w.string("en"); // RFC 3066 language tag, required by the draft.
 
@@ -485,8 +485,8 @@ test "unknown packet types decode rather than crash" {
 
     var out: std.ArrayList(u8) = .empty;
     defer out.deinit(allocator);
-    try frame(allocator, &out, @enumFromInt(250), "");
+    try frame(allocator, &out, @fromBackingInt(@intCast(250)), "");
 
     const pkt = (try parse(out.items)).?;
-    try testing.expectEqual(@as(u8, 250), @intFromEnum(pkt.type));
+    try testing.expectEqual(@as(u8, 250), @backingInt(pkt.type));
 }

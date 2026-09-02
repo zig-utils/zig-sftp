@@ -64,6 +64,39 @@ $ zig-sftp check-path --root /srv/data ../etc/passwd
 refused: ../etc/passwd (Escapes)
 ```
 
+## Install a prebuilt binary
+
+Every `v*` tag publishes release binaries. Each asset is a gzipped tarball
+holding a single `zig-sftp` executable, named after its target:
+
+| Asset | Runs on |
+|---|---|
+| `zig-sftp-aarch64-linux-musl.tar.gz` | 64-bit ARM Linux: Raspberry Pi 3/4/5 on a 64-bit OS, AWS Graviton |
+| `zig-sftp-x86_64-linux-musl.tar.gz` | 64-bit x86 Linux |
+| `zig-sftp-aarch64-macos.tar.gz` | Apple Silicon macOS |
+| `zig-sftp-x86_64-macos.tar.gz` | Intel macOS |
+
+A `checksums.txt` (sha256, one line per asset) is attached alongside them.
+
+```bash
+tag=v0.1.0
+target=aarch64-linux-musl
+base="https://github.com/zig-utils/zig-sftp/releases/download/$tag"
+curl -fsSLO "$base/zig-sftp-$target.tar.gz"
+curl -fsSLO "$base/checksums.txt"
+sha256sum --check --ignore-missing checksums.txt
+tar -xzf "zig-sftp-$target.tar.gz"
+sudo install -m 0755 zig-sftp /usr/local/bin/zig-sftp
+```
+
+The Linux builds link musl statically, so the binary has no runtime
+dependencies and runs on any distro, Raspberry Pi OS included. A 32-bit Pi OS
+cannot run the `aarch64` build; use a 64-bit image. The macOS builds link
+libSystem, which every macOS ships.
+
+`zig build cross` produces the same layout locally, one binary per target
+under `zig-out/cross/<target>/zig-sftp`.
+
 ## Path confinement
 
 This is the whole security boundary, so it is worth stating what it refuses.
@@ -96,4 +129,5 @@ deliberately does not take on. Point `sshd` at the CLI instead.
 zig build test
 ```
 
-Requires Zig 0.17.0-dev.
+Requires Zig 0.17.0-dev. CI and releases build with the exact nightly pinned in
+`build.zig.zon` (`minimum_zig_version`) and `.github/workflows/`.
