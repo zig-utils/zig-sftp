@@ -11,7 +11,8 @@ const usage =
     \\zig-sftp - SFTP protocol tools
     \\
     \\Usage:
-    \\  zig-sftp serve --root <dir>   Serve SFTP over stdin/stdout
+    \\  zig-sftp serve --root <dir> [--scan | --scan-db <path> | --no-scan]
+    \\                                Serve SFTP over stdin/stdout
     \\  zig-sftp check-path --root <dir> <path>
     \\                                Resolve a client path against a root
     \\  zig-sftp version              Print the protocol version
@@ -74,16 +75,40 @@ pub fn main(init: std.process.Init) !void {
     }
 
     if (std.mem.eql(u8, command, "serve")) {
-        const root = optionValue(args.items, "--root") orelse {
-            try writeOut(io, "serve requires --root\n");
-            return;
+        const root_arg = optionValue(args.items, "--root") orelse {
+            try writeErr(io, "serve requires --root\n");
+            std.process.exit(2);
         };
-        var session = sftp.Session.init(allocator, root);
-        defer session.deinit();
+        const real_root = if (std.fs.path.isAbsolute(root_arg))
+            try std.Io.Dir.realPathFileAbsoluteAlloc(io, root_arg, allocator)
+        else
+            try std.Io.Dir.cwd().realPathFileAlloc(io, root_arg, allocator);
+        defer allocator.free(real_root);
 
-        var buf: [128]u8 = undefined;
-        const line = try std.fmt.bufPrint(&buf, "serving root {s} (protocol v{d})\n", .{ root, sftp.version });
-        try writeOut(io, line);
+        const no_scan = hasFlag(args.items, "--no-scan");
+        const want_scan = hasFlag(args.items, "--scan");
+        const scan_db = optionValue(args.items, "--scan-db");
+
+        var zav_scanner: ?*sftp.ZavScanner = null;
+        defer if (zav_scanner) |zs| zs.deinit();
+
+        const use_scan = !no_scan and (want_scan or scan_db != null or sftp.has_zav);
+        var active_scanner: ?sftp.Scanner = null;
+        if (use_scan) {
+            if (!sftp.has_zav) {
+                try writeErr(io, "scan requested, but zig-sftp was built with -Dscan=false\n");
+                std.process.exit(2);
+            }
+            zav_scanner = if (scan_db) |db_path|
+                try sftp.ZavScanner.initFromDb(allocator, io, db_path)
+            else
+                try sftp.ZavScanner.initBuiltin(allocator, io);
+            active_scanner = zav_scanner.?.scanner();
+        }
+
+        var session = sftp.Session.initWithIo(allocator, io, real_root, active_scanner);
+        defer session.deinit();
+        try session.serveStream(.stdin(), .stdout());
         return;
     }
 
@@ -94,8 +119,19 @@ fn writeOut(io: std.Io, bytes: []const u8) !void {
     try std.Io.File.writeStreamingAll(.stdout(), io, bytes);
 }
 
+fn writeErr(io: std.Io, bytes: []const u8) !void {
+    try std.Io.File.writeStreamingAll(.stderr(), io, bytes);
+}
+
 fn printUsage(io: std.Io) !void {
     try writeOut(io, usage);
+}
+
+fn hasFlag(args: []const []const u8, name: []const u8) bool {
+    for (args) |a| {
+        if (std.mem.eql(u8, a, name)) return true;
+    }
+    return false;
 }
 
 fn optionValue(args: []const []const u8, name: []const u8) ?[]const u8 {

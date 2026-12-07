@@ -307,16 +307,87 @@ pub fn parse(buf: []const u8) DecodeError!?Packet {
 /// Encode a status reply, the most common response and the only one a server
 /// can always produce.
 pub fn writeStatus(allocator: mem.Allocator, out: *std.ArrayList(u8), request_id: u32, status: Status) !void {
+    try writeStatusWithMessage(allocator, out, request_id, status, status.message());
+}
+
+/// Encode a status reply carrying an explicit diagnostic message.
+pub fn writeStatusWithMessage(
+    allocator: mem.Allocator,
+    out: *std.ArrayList(u8),
+    request_id: u32,
+    status: Status,
+    msg: []const u8,
+) !void {
     var body: std.ArrayList(u8) = .empty;
     defer body.deinit(allocator);
 
     var w = Writer.init(allocator, &body);
     try w.u32be(request_id);
     try w.u32be(@backingInt(status));
-    try w.string(status.message());
+    try w.string(msg);
     try w.string("en"); // RFC 3066 language tag, required by the draft.
 
     try frame(allocator, out, .status, body.items);
+}
+
+pub fn writeVersion(allocator: mem.Allocator, out: *std.ArrayList(u8), negotiated: u32) !void {
+    var body: std.ArrayList(u8) = .empty;
+    defer body.deinit(allocator);
+
+    var w = Writer.init(allocator, &body);
+    try w.u32be(negotiated);
+    try frame(allocator, out, .version, body.items);
+}
+
+pub fn writeHandle(allocator: mem.Allocator, out: *std.ArrayList(u8), request_id: u32, handle: []const u8) !void {
+    var body: std.ArrayList(u8) = .empty;
+    defer body.deinit(allocator);
+
+    var w = Writer.init(allocator, &body);
+    try w.u32be(request_id);
+    try w.string(handle);
+    try frame(allocator, out, .handle, body.items);
+}
+
+pub fn writeData(allocator: mem.Allocator, out: *std.ArrayList(u8), request_id: u32, data: []const u8) !void {
+    var body: std.ArrayList(u8) = .empty;
+    defer body.deinit(allocator);
+
+    var w = Writer.init(allocator, &body);
+    try w.u32be(request_id);
+    try w.string(data);
+    try frame(allocator, out, .data, body.items);
+}
+
+pub fn writeAttrs(allocator: mem.Allocator, out: *std.ArrayList(u8), request_id: u32, attrs: Attributes) !void {
+    var body: std.ArrayList(u8) = .empty;
+    defer body.deinit(allocator);
+
+    var w = Writer.init(allocator, &body);
+    try w.u32be(request_id);
+    try w.attributes(attrs);
+    try frame(allocator, out, .attrs, body.items);
+}
+
+pub const NameEntry = struct {
+    filename: []const u8,
+    longname: []const u8,
+    attrs: Attributes = .{},
+};
+
+pub fn writeNames(allocator: mem.Allocator, out: *std.ArrayList(u8), request_id: u32, entries: []const NameEntry) !void {
+    var body: std.ArrayList(u8) = .empty;
+    defer body.deinit(allocator);
+
+    var w = Writer.init(allocator, &body);
+    try w.u32be(request_id);
+    try w.u32be(@intCast(entries.len));
+    for (entries) |entry| {
+        try w.string(entry.filename);
+        try w.string(entry.longname);
+        try w.attributes(entry.attrs);
+    }
+    try frame(allocator, out, .name, body.items);
 }
 
 test "frame length counts the type byte" {

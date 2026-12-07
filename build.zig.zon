@@ -1,19 +1,25 @@
 .{
     .name = .zig_sftp,
     .version = "0.1.1",
-    .minimum_zig_version = "0.17.0-dev.1441+d5181a9c9",
+    .minimum_zig_version = "0.17.0-dev.1857+3c46da14d",
     .fingerprint = 0xc7a849d1b4d2129e,
     .paths = .{
         "build.zig",
         "build.zig.zon",
         "src",
         "bin",
+        "tests",
         "README.md",
     },
     .dependencies = .{
         .zig_cli = .{
             .url = "git+https://github.com/zig-utils/zig-cli.git#d5b6d7cce234514e53073d566696cd2e69ef4836",
             .hash = "zig_cli-0.1.3-18T51LbtAwC1D5ymlw-xAeLSMooNBx2X2gDM4PawGb6c",
+        },
+        .zig_anti_virus = .{
+            .url = "git+https://github.com/zig-utils/zig-anti-virus.git#v0.5.1",
+            .hash = "zig_anti_virus-0.5.1-4ZtxG5OfZwClEwfh72YB-xPyDEiVIqjNLwucsCllgIUD",
+            .lazy = true,
         },
     },
 }

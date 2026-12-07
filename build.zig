@@ -3,12 +3,23 @@ const std = @import("std");
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
+    const enable_scan = b.option(bool, "scan", "Link zig-anti-virus in-process to scan staged uploads on CLOSE") orelse true;
+
+    const options = b.addOptions();
+    options.addOption(bool, "enable_scan", enable_scan);
+    const options_mod = options.createModule();
 
     const sftp_mod = b.addModule("sftp", .{
         .root_source_file = b.path("src/root.zig"),
         .target = target,
         .optimize = optimize,
     });
+    sftp_mod.addImport("build_options", options_mod);
+    if (enable_scan) {
+        if (b.lazyDependency("zig_anti_virus", .{ .target = target, .optimize = optimize })) |zav_dep| {
+            sftp_mod.addImport("zav", zav_dep.module("zav"));
+        }
+    }
 
     // The CLI is a thin shell over the library, so the protocol stays usable
     // on its own and the command surface cannot drift from it.
@@ -29,14 +40,35 @@ pub fn build(b: *std.Build) void {
     run_cmd.step.dependOn(b.getInstallStep());
     b.step("run", "Run the SFTP CLI").dependOn(&run_cmd.step);
 
-    const tests = b.addTest(.{
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("src/root.zig"),
-            .target = target,
-            .optimize = optimize,
-        }),
+    const test_mod = b.createModule(.{
+        .root_source_file = b.path("src/root.zig"),
+        .target = target,
+        .optimize = optimize,
     });
-    b.step("test", "Run unit tests").dependOn(&b.addRunArtifact(tests).step);
+    test_mod.addImport("build_options", options_mod);
+    if (enable_scan) {
+        if (b.lazyDependency("zig_anti_virus", .{ .target = target, .optimize = optimize })) |zav_dep| {
+            test_mod.addImport("zav", zav_dep.module("zav"));
+        }
+    }
+    const tests = b.addTest(.{ .root_module = test_mod });
+
+    const integration_mod = b.createModule(.{
+        .root_source_file = b.path("tests/sftp_integration.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    integration_mod.addImport("build_options", options_mod);
+    const integration_exe = b.addExecutable(.{
+        .name = "sftp-integration-test",
+        .root_module = integration_mod,
+    });
+    const run_integration = b.addRunArtifact(integration_exe);
+    run_integration.addArtifactArg(exe);
+
+    const test_step = b.step("test", "Run unit, fuzz, and SFTP client integration tests");
+    test_step.dependOn(&b.addRunArtifact(tests).step);
+    test_step.dependOn(&run_integration.step);
 
     // `zig build cross` builds a release binary for every distributed target
     // into zig-out/cross/<target>/zig-sftp, which is what the release workflow
@@ -55,6 +87,12 @@ pub fn build(b: *std.Build) void {
             .target = cross_target,
             .optimize = cross_optimize,
         });
+        cross_sftp.addImport("build_options", options_mod);
+        if (enable_scan) {
+            if (b.lazyDependency("zig_anti_virus", .{ .target = cross_target, .optimize = cross_optimize })) |zav_dep| {
+                cross_sftp.addImport("zav", zav_dep.module("zav"));
+            }
+        }
         const cross_cli = b.lazyDependency("zig_cli", .{ .target = cross_target, .optimize = cross_optimize });
         const cross_mod = b.createModule(.{
             .root_source_file = b.path("bin/sftp.zig"),

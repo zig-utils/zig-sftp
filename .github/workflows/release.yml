@@ -11,7 +11,7 @@ permissions:
 
 # Must match ci.yml and build.zig.zon's minimum_zig_version.
 env:
-  ZIG_VERSION: 0.17.0-dev.1441+d5181a9c9
+  ZIG_VERSION: 0.17.0-dev.1857+3c46da14d
 
 jobs:
   release:
